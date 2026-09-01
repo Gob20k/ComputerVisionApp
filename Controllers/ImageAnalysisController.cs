@@ -1,24 +1,26 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
-using VisionAnalyzer.Models;
-using VisionAnalyzer.Services;
+using ComputerVisionApp.Models;
+using ComputerVisionApp.Services;
 
-namespace VisionAnalyzer.Controllers
+namespace ComputerVisionApp.Controllers
 {
     public class ImageAnalysisController : Controller
     {
         private readonly IImageAnalysisService _visionService;
+        private readonly IImageStorageService _storageService;
 
         private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png", ".bmp", ".gif" };
-        private const long MaxFileSizeBytes = 5 * 1024 * 1024; // 5MB
+        private const long MaxFileSizeBytes = 5 * 1024 * 1024;
 
-        // Depends on the interface, not the concrete class — this is the reusability win
-        public ImageAnalysisController(IImageAnalysisService visionService)
+        public ImageAnalysisController(IImageAnalysisService visionService, IImageStorageService storageService)
         {
             _visionService = visionService;
+            _storageService = storageService;
         }
 
         [HttpGet]
@@ -59,20 +61,65 @@ namespace VisionAnalyzer.Controllers
                     imageBytes = ms.ToArray();
                 }
 
-                using var analysisStream = new MemoryStream(imageBytes);
-                var result = await _visionService.AnalyzeImageAsync(analysisStream);
+                // Analyze first so the caption/tags can be embedded as blob metadata in one upload
+                var result = await _visionService.AnalyzeImageAsync(imageBytes);
 
-                result.ImageBase64 = Convert.ToBase64String(imageBytes);
-                result.ImageContentType = model.ImageFile.ContentType;
+                var metadata = new Dictionary<string, string>
+                {
+                    ["Caption"] = result.Caption ?? string.Empty,
+                    ["Confidence"] = result.Confidence.ToString("F4"),
+                    ["Tags"] = string.Join("|", result.Tags),
+                    ["Objects"] = string.Join("|", result.Objects),
+                    ["OriginalFileName"] = model.ImageFile.FileName,
+                    ["UploadedAtUtc"] = DateTime.UtcNow.ToString("o")
+                };
+
+                var uploadResult = await _storageService.UploadImageAsync(
+                    imageBytes, model.ImageFile.FileName, model.ImageFile.ContentType, metadata);
+
+                if (!uploadResult.Success)
+                {
+                    ModelState.AddModelError(string.Empty, $"Image upload failed: {uploadResult.ErrorMessage}");
+                    return View(model);
+                }
+
+                result.BlobUrl = uploadResult.BlobUrl;
+                result.FileName = model.ImageFile.FileName;
+                result.ContentType = model.ImageFile.ContentType;
+                result.FileSizeBytes = model.ImageFile.Length;
+                result.UploadedAtUtc = DateTime.UtcNow;
 
                 model.Result = result;
                 return View(model);
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, $"Analysis failed: {ex.Message}");
+                ModelState.AddModelError(string.Empty, $"Something went wrong: {ex.Message}");
                 return View(model);
             }
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> History()
+        {
+            var images = await _storageService.ListImagesAsync();
+            return View(images);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteImage(string blobName)
+        {
+            var deleted = await _storageService.DeleteImageAsync(blobName);
+            TempData[deleted ? "SuccessMessage" : "ErrorMessage"] =
+                deleted ? "Image deleted successfully." : "Could not find that image to delete.";
+            return RedirectToAction("History");
+        }
+
+        [HttpGet]
+        public IActionResult Error()
+        {
+            return View();
         }
     }
 }

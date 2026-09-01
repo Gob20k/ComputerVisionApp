@@ -1,11 +1,11 @@
-﻿using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
-namespace VisionAnalyzer.Models
+namespace ComputerVisionApp.Models
 {
-    // Combined page model: holds the upload input AND the result once analysis runs
     public class ImageAnalysisPageViewModel
     {
         [Display(Name = "Select an image")]
@@ -15,7 +15,6 @@ namespace VisionAnalyzer.Models
         public ImageDescriptionResult? Result { get; set; }
     }
 
-    // Shape of the data we hand back to the view after calling Azure
     public class ImageDescriptionResult
     {
         public string Caption { get; set; }
@@ -23,14 +22,47 @@ namespace VisionAnalyzer.Models
         public List<string> DenseCaptions { get; set; } = new();
         public List<string> Tags { get; set; } = new();
         public List<string> Objects { get; set; } = new();
-        public string ImageBase64 { get; set; }
-        public string ImageContentType { get; set; }
+
+        public string BlobUrl { get; set; }
+        public string FileName { get; set; }
+        public string ContentType { get; set; }
+        public long FileSizeBytes { get; set; }
+        public DateTime UploadedAtUtc { get; set; }
+
+        public bool WasCacheHit { get; set; }
     }
 
-    // Strongly-typed options bound from the "ComputerVision" section in appsettings
+    // One item in the History/Gallery view — rebuilt from blob metadata, no DB involved
+    public class GalleryItemViewModel
+    {
+        public string BlobName { get; set; }
+        public string ImageUrl { get; set; }
+        public string Caption { get; set; }
+        public double Confidence { get; set; }
+        public List<string> Tags { get; set; } = new();
+        public List<string> Objects { get; set; } = new();
+        public string OriginalFileName { get; set; }
+        public DateTime UploadedAtUtc { get; set; }
+        public long SizeBytes { get; set; }
+    }
+
     public class ComputerVisionSettings
     {
         public string Endpoint { get; set; }
         public string Key { get; set; }
+    }
+
+    public class BlobStorageSettings
+    {
+        public string ConnectionString { get; set; }
+        public string ContainerName { get; set; } = "uploaded-images";
+    }
+
+    public class BlobUploadResult
+    {
+        public bool Success { get; set; }
+        public string BlobName { get; set; }
+        public string BlobUrl { get; set; }
+        public string ErrorMessage { get; set; }
     }
 }

@@ -1,0 +1,84 @@
+﻿@model List<ComputerVisionApp.Models.GalleryItemViewModel>
+@{
+    ViewData["Title"] = "Gallery";
+}
+
+<div class="gallery-header">
+    <div class="hero-title" style="margin:0;">Your uploaded images</div>
+    <a asp-action="Index" class="btn btn-outline">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+        New Analysis
+    </a>
+</div>
+
+@if (Model.Any())
+{
+    <div class="gallery-grid">
+        @foreach (var item in Model)
+        {
+            <div class="gallery-card">
+                <div class="gallery-thumb">
+                    <img src="@item.ImageUrl" alt="@item.Caption" />
+                    <button type="button" class="gallery-delete-btn" title="Delete"
+                            onclick="openDeleteModal('@item.BlobName', '@item.Caption')">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" /></svg>
+                    </button>
+                </div>
+                <div class="gallery-body">
+                    <div class="gallery-caption">@item.Caption</div>
+                    <div class="gallery-meta">@item.UploadedAtUtc.ToString("dd MMM yyyy HH:mm") UTC · @($"{item.SizeBytes / 1024.0:N0} KB")</div>
+                    @if (item.Tags.Any())
+                    {
+                        <div class="gallery-chips">
+                            @foreach (var tag in item.Tags.Take(4))
+                            {
+                                <span class="chip chip-tag">@tag</span>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <div class="empty-state">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159M3.75 6h16.5A1.5 1.5 0 0121.75 7.5v9a1.5 1.5 0 01-1.5 1.5H3.75A1.5 1.5 0 012.25 16.5v-9A1.5 1.5 0 013.75 6z" /></svg>
+        <p>No images analyzed yet.</p>
+        <a asp-action="Index" class="btn btn-primary">Analyze your first image</a>
+    </div>
+}
+
+<!-- Delete confirmation modal -->
+<div class="modal-overlay" id="deleteModal">
+    <div class="modal">
+        <div class="modal-title">Delete this image?</div>
+        <div class="modal-body" id="deleteModalBody">This will permanently remove the image from Blob Storage. This cannot be undone.</div>
+        <div class="modal-actions">
+            <button class="btn btn-outline" onclick="closeDeleteModal()">Cancel</button>
+            <form id="deleteForm" asp-action="DeleteImage" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="blobName" id="deleteBlobName" />
+                <button type="submit" class="btn btn-danger">Delete</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        function openDeleteModal(blobName, caption) {
+            document.getElementById('deleteBlobName').value = blobName;
+            document.getElementById('deleteModalBody').textContent =
+                `Permanently delete "${caption}"? This cannot be undone.`;
+            document.getElementById('deleteModal').classList.add('open');
+        }
+        function closeDeleteModal() {
+            document.getElementById('deleteModal').classList.remove('open');
+        }
+        document.getElementById('deleteModal').addEventListener('click', e => {
+            if (e.target.id === 'deleteModal') closeDeleteModal();
+        });
+    </script>
+}

@@ -1,12 +1,13 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
-using VisionAnalyzer.Models;
-using VisionAnalyzer.Services;
+using ComputerVisionApp.Models;
+using ComputerVisionApp.Services;
 
-namespace VisionAnalyzer.Controllers
+namespace ComputerVisionApp.Controllers
 {
     public class ImageAnalysisController : Controller
     {
@@ -60,9 +61,21 @@ namespace VisionAnalyzer.Controllers
                     imageBytes = ms.ToArray();
                 }
 
-                // Step 3 — persist to Blob Storage
+                // Analyze first so the caption/tags can be embedded as blob metadata in one upload
+                var result = await _visionService.AnalyzeImageAsync(imageBytes);
+
+                var metadata = new Dictionary<string, string>
+                {
+                    ["Caption"] = result.Caption ?? string.Empty,
+                    ["Confidence"] = result.Confidence.ToString("F4"),
+                    ["Tags"] = string.Join("|", result.Tags),
+                    ["Objects"] = string.Join("|", result.Objects),
+                    ["OriginalFileName"] = model.ImageFile.FileName,
+                    ["UploadedAtUtc"] = DateTime.UtcNow.ToString("o")
+                };
+
                 var uploadResult = await _storageService.UploadImageAsync(
-                    imageBytes, model.ImageFile.FileName, model.ImageFile.ContentType);
+                    imageBytes, model.ImageFile.FileName, model.ImageFile.ContentType, metadata);
 
                 if (!uploadResult.Success)
                 {
@@ -70,10 +83,6 @@ namespace VisionAnalyzer.Controllers
                     return View(model);
                 }
 
-                // Step 4 — run through the (cached) AI analysis pipeline
-                var result = await _visionService.AnalyzeImageAsync(imageBytes);
-
-                // Step 6 — attach storage/file details for display
                 result.BlobUrl = uploadResult.BlobUrl;
                 result.FileName = model.ImageFile.FileName;
                 result.ContentType = model.ImageFile.ContentType;
@@ -88,6 +97,29 @@ namespace VisionAnalyzer.Controllers
                 ModelState.AddModelError(string.Empty, $"Something went wrong: {ex.Message}");
                 return View(model);
             }
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> History()
+        {
+            var images = await _storageService.ListImagesAsync();
+            return View(images);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteImage(string blobName)
+        {
+            var deleted = await _storageService.DeleteImageAsync(blobName);
+            TempData[deleted ? "SuccessMessage" : "ErrorMessage"] =
+                deleted ? "Image deleted successfully." : "Could not find that image to delete.";
+            return RedirectToAction("History");
+        }
+
+        [HttpGet]
+        public IActionResult Error()
+        {
+            return View();
         }
     }
 }

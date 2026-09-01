@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -13,19 +14,17 @@ using Azure.Storage.Blobs.Models;
 using Azure.Storage.Sas;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
-using VisionAnalyzer.Models;
+using ComputerVisionApp.Models;
 
-namespace VisionAnalyzer.Services
+namespace ComputerVisionApp.Services
 {
-    // ───────────────────────────── AI ANALYSIS ─────────────────────────────
+    // ───────────────────────────── AI ANALYSIS (unchanged from before) ─────────────────────────────
 
     public interface IImageAnalysisService
     {
         Task<ImageDescriptionResult> AnalyzeImageAsync(byte[] imageBytes);
     }
 
-    // Talks to the actual Azure Computer Vision v3.2 REST endpoint.
-    // Single responsibility: turn image bytes into an AI description. Nothing else.
     public class ComputerVisionAnalysisService : IImageAnalysisService
     {
         private readonly HttpClient _httpClient;
@@ -95,9 +94,6 @@ namespace VisionAnalyzer.Services
         }
     }
 
-    // Decorator: wraps any IImageAnalysisService and adds caching in front of it.
-    // The controller depends only on IImageAnalysisService, so it has no idea
-    // this caching layer even exists — that's the whole point of the pattern.
     public class CachedImageAnalysisService : IImageAnalysisService
     {
         private readonly IImageAnalysisService _inner;
@@ -127,17 +123,12 @@ namespace VisionAnalyzer.Services
             return Clone(freshResult, wasCacheHit: false);
         }
 
-        // Identical images (same bytes) always hash to the same key, so a
-        // re-uploaded photo skips the paid API call entirely on the 2nd try.
         private static string ComputeCacheKey(byte[] imageBytes)
         {
             byte[] hash = SHA256.HashData(imageBytes);
             return "vision:" + Convert.ToHexString(hash);
         }
 
-        // Always return a fresh copy — never hand back the exact cached instance,
-        // since the controller will mutate it with per-upload metadata afterward
-        // (blob URL, filename, timestamp), which must NOT leak into the cache.
         private static ImageDescriptionResult Clone(ImageDescriptionResult source, bool wasCacheHit)
         {
             return new ImageDescriptionResult
@@ -152,11 +143,13 @@ namespace VisionAnalyzer.Services
         }
     }
 
-    // ───────────────────────────── BLOB STORAGE ─────────────────────────────
+    // ───────────────────────────── BLOB STORAGE (extended) ─────────────────────────────
 
     public interface IImageStorageService
     {
-        Task<BlobUploadResult> UploadImageAsync(byte[] imageBytes, string fileName, string contentType);
+        Task<BlobUploadResult> UploadImageAsync(byte[] imageBytes, string fileName, string contentType, IDictionary<string, string> metadata);
+        Task<List<GalleryItemViewModel>> ListImagesAsync();
+        Task<bool> DeleteImageAsync(string blobName);
     }
 
     public class AzureBlobStorageService : IImageStorageService
@@ -175,7 +168,7 @@ namespace VisionAnalyzer.Services
             _containerClient.CreateIfNotExists(PublicAccessType.None);
         }
 
-        public async Task<BlobUploadResult> UploadImageAsync(byte[] imageBytes, string fileName, string contentType)
+        public async Task<BlobUploadResult> UploadImageAsync(byte[] imageBytes, string fileName, string contentType, IDictionary<string, string> metadata)
         {
             try
             {
@@ -184,7 +177,11 @@ namespace VisionAnalyzer.Services
                 var blobClient = _containerClient.GetBlobClient(uniqueBlobName);
 
                 using var stream = new MemoryStream(imageBytes);
-                await blobClient.UploadAsync(stream, new BlobHttpHeaders { ContentType = contentType });
+                await blobClient.UploadAsync(stream, new BlobUploadOptions
+                {
+                    HttpHeaders = new BlobHttpHeaders { ContentType = contentType },
+                    Metadata = metadata
+                });
 
                 return new BlobUploadResult
                 {
@@ -198,6 +195,56 @@ namespace VisionAnalyzer.Services
                 return new BlobUploadResult { Success = false, ErrorMessage = ex.Message };
             }
         }
+
+        public async Task<List<GalleryItemViewModel>> ListImagesAsync()
+        {
+            var items = new List<GalleryItemViewModel>();
+
+            await foreach (BlobItem blobItem in _containerClient.GetBlobsAsync(BlobTraits.Metadata))
+            {
+                var blobClient = _containerClient.GetBlobClient(blobItem.Name);
+                var meta = blobItem.Metadata;
+
+                items.Add(new GalleryItemViewModel
+                {
+                    BlobName = blobItem.Name,
+                    ImageUrl = GenerateSasUrl(blobClient),
+                    Caption = GetMetaValue(meta, "Caption", "(no description)"),
+                    Confidence = double.TryParse(GetMetaValue(meta, "Confidence"), out var conf) ? conf : 0,
+                    Tags = SplitOrEmpty(GetMetaValue(meta, "Tags")),
+                    Objects = SplitOrEmpty(GetMetaValue(meta, "Objects")),
+                    OriginalFileName = GetMetaValue(meta, "OriginalFileName", blobItem.Name),
+                    UploadedAtUtc = DateTime.TryParse(GetMetaValue(meta, "UploadedAtUtc"), null, DateTimeStyles.RoundtripKind, out var dt)
+                        ? dt
+                        : (blobItem.Properties.CreatedOn?.UtcDateTime ?? DateTime.MinValue),
+                    SizeBytes = blobItem.Properties.ContentLength ?? 0
+                });
+            }
+
+            return items.OrderByDescending(i => i.UploadedAtUtc).ToList();
+        }
+
+        public async Task<bool> DeleteImageAsync(string blobName)
+        {
+            var blobClient = _containerClient.GetBlobClient(blobName);
+            var response = await blobClient.DeleteIfExistsAsync();
+            return response.Value;
+        }
+
+        // Manual lookup instead of the GetValueOrDefault extension — that extension only
+        // binds to IReadOnlyDictionary<TKey,TValue>, but BlobItem.Metadata is typed as
+        // IDictionary<TKey,TValue>, which the compiler treats as an unrelated interface.
+        private static string GetMetaValue(IDictionary<string, string> meta, string key, string fallback = "")
+        {
+            if (meta != null && meta.TryGetValue(key, out var value))
+                return value;
+            return fallback;
+        }
+
+        private static List<string> SplitOrEmpty(string value) =>
+            string.IsNullOrWhiteSpace(value)
+                ? new List<string>()
+                : value.Split('|', StringSplitOptions.RemoveEmptyEntries).ToList();
 
         private static string GenerateSasUrl(BlobClient blobClient)
         {

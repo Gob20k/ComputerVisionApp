@@ -1,69 +1,147 @@
-﻿@model VisionAnalyzer.Models.ImageAnalysisPageViewModel
+﻿@model ComputerVisionApp.Models.ImageAnalysisPageViewModel
 @{
-    ViewData["Title"] = "Image Analyzer";
+    ViewData["Title"] = "Analyze";
 }
 
-<div style="max-width:760px;margin:40px auto;font-family:sans-serif;">
-    <h2>Upload an image to describe it</h2>
+<div class="hero">
+    <div class="hero-title">Upload an image to describe it</div>
+    <div class="hero-subtitle">Powered by Azure AI Vision — captions, tags, and objects in seconds</div>
+</div>
 
-    <form asp-action="Index" method="post" enctype="multipart/form-data" style="margin:20px 0;">
+<div class="upload-card">
+    <form asp-action="Index" method="post" enctype="multipart/form-data" id="uploadForm">
         @Html.AntiForgeryToken()
-        <input type="file" name="ImageFile" accept=".jpg,.jpeg,.png,.bmp,.gif" />
-        <button type="submit" style="margin-left:10px;padding:8px 16px;">Analyze</button>
-        <div style="color:red;margin-top:8px;">
-            <span asp-validation-for="ImageFile"></span>
-            @Html.ValidationSummary(false)
+
+        <div class="dropzone" id="dropzone">
+            <input type="file" name="ImageFile" id="ImageFile" accept=".jpg,.jpeg,.png,.bmp,.gif" hidden />
+            <div id="dropzoneContent">
+                <div class="dropzone-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                    </svg>
+                </div>
+                <p class="dropzone-text">Drag &amp; drop an image, or <span class="link-text">browse</span></p>
+                <p class="dropzone-sub">JPG, PNG, BMP or GIF — up to 5MB</p>
+            </div>
+            <img id="previewImg" class="preview-thumb" style="display:none;" alt="Preview" />
+        </div>
+
+        @if (!ViewData.ModelState.IsValid)
+        {
+            <ul class="alert-box">
+                @foreach (var err in ViewData.ModelState.Values.SelectMany(v => v.Errors))
+                {
+                    <li>@err.ErrorMessage</li>
+                }
+            </ul>
+        }
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 15.803a7.5 7.5 0 0010.607 10.607z" /></svg>
+                Analyze Image
+            </button>
         </div>
     </form>
+</div>
 
-    @if (Model.Result != null)
-    {
-        var r = Model.Result;
-        <hr />
-        <div style="display:flex;gap:24px;margin-top:20px;align-items:flex-start;">
-            <img src="@r.BlobUrl" style="width:280px;height:280px;object-fit:cover;border-radius:10px;border:1px solid #ccc;" />
+@if (Model.Result != null)
+{
+    var r = Model.Result;
+    <div class="result-card">
+        <div class="result-image">
+            <img src="@r.BlobUrl" alt="Uploaded image" />
+        </div>
+        <div class="result-body">
+            <div class="result-header">
+                <div class="result-caption">@r.Caption</div>
+                @if (r.WasCacheHit)
+                {
+                    <span class="badge badge-cache">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                        Served from cache
+                    </span>
+                }
+                else
+                {
+                    <span class="badge badge-fresh">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" /></svg>
+                        Fresh AI analysis
+                    </span>
+                }
+            </div>
+            <div class="confidence-text">Confidence: @($"{r.Confidence:P0}")</div>
 
-            <div style="flex:1;">
-                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                    <h3 style="margin:0;">@r.Caption</h3>
-                    @if (r.WasCacheHit)
+            @if (r.Tags.Any())
+            {
+                <div class="section-label">Tags</div>
+                <div class="chip-list">
+                    @foreach (var tag in r.Tags)
                     {
-                        <span style="background:#fef3c7;color:#92400e;padding:2px 10px;border-radius:12px;font-size:12px;">⚡ Served from cache</span>
-                    }
-                    else
-                    {
-                        <span style="background:#d1fae5;color:#065f46;padding:2px 10px;border-radius:12px;font-size:12px;">🔍 Fresh AI analysis</span>
+                        <span class="chip chip-tag">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 005.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 009.568 3z" /></svg>
+                            @tag
+                        </span>
                     }
                 </div>
-                <p style="color:#666;">Confidence: @($"{r.Confidence:P0}")</p>
+            }
 
-                @if (r.Tags.Any())
-                {
-                    <p><strong>Tags:</strong> @string.Join(", ", r.Tags)</p>
-                }
-                @if (r.Objects.Any())
-                {
-                    <p><strong>Objects detected:</strong> @string.Join(", ", r.Objects)</p>
-                }
-                @if (r.DenseCaptions.Count > 1)
-                {
-                    <p><strong>Other possible captions:</strong></p>
-                    <ul>
-                        @foreach (var dc in r.DenseCaptions.Skip(1))
-                        {
-                            <li>@dc</li>
-                        }
-                    </ul>
-                }
+            @if (r.Objects.Any())
+            {
+                <div class="section-label">Objects detected</div>
+                <div class="chip-list">
+                    @foreach (var obj in r.Objects)
+                    {
+                        <span class="chip chip-object">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" /></svg>
+                            @obj
+                        </span>
+                    }
+                </div>
+            }
 
-                <hr />
-                <table style="font-size:13px;color:#555;">
-                    <tr><td style="padding-right:14px;"><strong>File name</strong></td><td>@r.FileName</td></tr>
-                    <tr><td style="padding-right:14px;"><strong>Content type</strong></td><td>@r.ContentType</td></tr>
-                    <tr><td style="padding-right:14px;"><strong>File size</strong></td><td>@($"{r.FileSizeBytes / 1024.0:N1} KB")</td></tr>
-                    <tr><td style="padding-right:14px;"><strong>Uploaded at</strong></td><td>@r.UploadedAtUtc.ToString("dd MMM yyyy HH:mm") UTC</td></tr>
-                </table>
-            </div>
+            <table class="meta-table">
+                <tr><td>File name</td><td>@r.FileName</td></tr>
+                <tr><td>Content type</td><td>@r.ContentType</td></tr>
+                <tr><td>File size</td><td>@($"{r.FileSizeBytes / 1024.0:N1} KB")</td></tr>
+                <tr><td>Uploaded</td><td>@r.UploadedAtUtc.ToString("dd MMM yyyy HH:mm") UTC</td></tr>
+            </table>
         </div>
-    }
-</div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        const dropzone = document.getElementById('dropzone');
+        const fileInput = document.getElementById('ImageFile');
+        const previewImg = document.getElementById('previewImg');
+        const dropzoneContent = document.getElementById('dropzoneContent');
+
+        dropzone.addEventListener('click', () => fileInput.click());
+
+        ['dragenter', 'dragover'].forEach(evt =>
+            dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.add('dragover'); }));
+
+        ['dragleave', 'drop'].forEach(evt =>
+            dropzone.addEventListener(evt, e => { e.preventDefault(); dropzone.classList.remove('dragover'); }));
+
+        dropzone.addEventListener('drop', e => {
+            const file = e.dataTransfer.files[0];
+            if (file) { fileInput.files = e.dataTransfer.files; showPreview(file); }
+        });
+
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files[0]) showPreview(fileInput.files[0]);
+        });
+
+        function showPreview(file) {
+            const reader = new FileReader();
+            reader.onload = e => {
+                previewImg.src = e.target.result;
+                previewImg.style.display = 'block';
+                dropzoneContent.style.display = 'none';
+            };
+            reader.readAsDataURL(file);
+        }
+    </script>
+}

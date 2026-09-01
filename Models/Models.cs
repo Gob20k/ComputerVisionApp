@@ -4,7 +4,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
-namespace VisionAnalyzer.Models
+namespace ComputerVisionApp.Models
 {
     public class ImageAnalysisPageViewModel
     {
@@ -17,22 +17,33 @@ namespace VisionAnalyzer.Models
 
     public class ImageDescriptionResult
     {
-        // AI analysis output — this part is what gets cached
         public string Caption { get; set; }
         public double Confidence { get; set; }
         public List<string> DenseCaptions { get; set; } = new();
         public List<string> Tags { get; set; } = new();
         public List<string> Objects { get; set; } = new();
 
-        // Storage + file metadata — always fresh per upload, never cached
         public string BlobUrl { get; set; }
         public string FileName { get; set; }
         public string ContentType { get; set; }
         public long FileSizeBytes { get; set; }
         public DateTime UploadedAtUtc { get; set; }
 
-        // Lets the UI show whether this result came from the API or the cache
         public bool WasCacheHit { get; set; }
+    }
+
+    // One item in the History/Gallery view — rebuilt from blob metadata, no DB involved
+    public class GalleryItemViewModel
+    {
+        public string BlobName { get; set; }
+        public string ImageUrl { get; set; }
+        public string Caption { get; set; }
+        public double Confidence { get; set; }
+        public List<string> Tags { get; set; } = new();
+        public List<string> Objects { get; set; } = new();
+        public string OriginalFileName { get; set; }
+        public DateTime UploadedAtUtc { get; set; }
+        public long SizeBytes { get; set; }
     }
 
     public class ComputerVisionSettings

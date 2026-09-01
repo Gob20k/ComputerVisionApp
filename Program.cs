@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Caching.Memory;
-using VisionAnalyzer.Models;
-using VisionAnalyzer.Services;
+using ComputerVisionApp.Models;
+using ComputerVisionApp.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,8 +28,7 @@ var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Home/Error");
-    app.UseHsts();
+    app.UseExceptionHandler("/ImageAnalysis/Error"); app.UseHsts();
 }
 
 app.UseHttpsRedirection();

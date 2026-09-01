@@ -11,14 +11,15 @@ namespace VisionAnalyzer.Controllers
     public class ImageAnalysisController : Controller
     {
         private readonly IImageAnalysisService _visionService;
+        private readonly IImageStorageService _storageService;
 
         private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png", ".bmp", ".gif" };
-        private const long MaxFileSizeBytes = 5 * 1024 * 1024; // 5MB
+        private const long MaxFileSizeBytes = 5 * 1024 * 1024;
 
-        // Depends on the interface, not the concrete class — this is the reusability win
-        public ImageAnalysisController(IImageAnalysisService visionService)
+        public ImageAnalysisController(IImageAnalysisService visionService, IImageStorageService storageService)
         {
             _visionService = visionService;
+            _storageService = storageService;
         }
 
         [HttpGet]
@@ -59,18 +60,32 @@ namespace VisionAnalyzer.Controllers
                     imageBytes = ms.ToArray();
                 }
 
-                using var analysisStream = new MemoryStream(imageBytes);
-                var result = await _visionService.AnalyzeImageAsync(analysisStream);
+                // Step 3 — persist to Blob Storage
+                var uploadResult = await _storageService.UploadImageAsync(
+                    imageBytes, model.ImageFile.FileName, model.ImageFile.ContentType);
 
-                result.ImageBase64 = Convert.ToBase64String(imageBytes);
-                result.ImageContentType = model.ImageFile.ContentType;
+                if (!uploadResult.Success)
+                {
+                    ModelState.AddModelError(string.Empty, $"Image upload failed: {uploadResult.ErrorMessage}");
+                    return View(model);
+                }
+
+                // Step 4 — run through the (cached) AI analysis pipeline
+                var result = await _visionService.AnalyzeImageAsync(imageBytes);
+
+                // Step 6 — attach storage/file details for display
+                result.BlobUrl = uploadResult.BlobUrl;
+                result.FileName = model.ImageFile.FileName;
+                result.ContentType = model.ImageFile.ContentType;
+                result.FileSizeBytes = model.ImageFile.Length;
+                result.UploadedAtUtc = DateTime.UtcNow;
 
                 model.Result = result;
                 return View(model);
             }
             catch (Exception ex)
             {
-                ModelState.AddModelError(string.Empty, $"Analysis failed: {ex.Message}");
+                ModelState.AddModelError(string.Empty, $"Something went wrong: {ex.Message}");
                 return View(model);
             }
         }

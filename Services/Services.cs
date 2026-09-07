@@ -150,6 +150,11 @@ namespace ComputerVisionApp.Services
         Task<BlobUploadResult> UploadImageAsync(byte[] imageBytes, string fileName, string contentType, IDictionary<string, string> metadata);
         Task<List<GalleryItemViewModel>> ListImagesAsync();
         Task<bool> DeleteImageAsync(string blobName);
+
+       
+        Task<GalleryItemViewModel> GetImageAsync(string blobName);
+        Task<byte[]> DownloadImageBytesAsync(string blobName);
+        Task UpdateAnalysisMetadataAsync(string blobName, ImageDescriptionResult result);
     }
 
     public class AzureBlobStorageService : IImageStorageService
@@ -240,6 +245,52 @@ namespace ComputerVisionApp.Services
                 return value;
             return fallback;
         }
+        public async Task<GalleryItemViewModel> GetImageAsync(string blobName)
+        {
+            var blobClient = _containerClient.GetBlobClient(blobName);
+            if (!await blobClient.ExistsAsync()) return null;
+
+            var props = await blobClient.GetPropertiesAsync();
+            var meta = props.Value.Metadata;
+
+            return new GalleryItemViewModel
+            {
+                BlobName = blobName,
+                ImageUrl = GenerateSasUrl(blobClient),
+                Caption = GetMetaValue(meta, "Caption", "(no description)"),
+                Confidence = double.TryParse(GetMetaValue(meta, "Confidence"), out var conf) ? conf : 0,
+                Tags = SplitOrEmpty(GetMetaValue(meta, "Tags")),
+                Objects = SplitOrEmpty(GetMetaValue(meta, "Objects")),
+                OriginalFileName = GetMetaValue(meta, "OriginalFileName", blobName),
+                UploadedAtUtc = DateTime.TryParse(GetMetaValue(meta, "UploadedAtUtc"), null, DateTimeStyles.RoundtripKind, out var dt)
+                    ? dt : props.Value.CreatedOn.UtcDateTime,
+                SizeBytes = props.Value.ContentLength
+            };
+        }
+
+        public async Task<byte[]> DownloadImageBytesAsync(string blobName)
+        {
+            var blobClient = _containerClient.GetBlobClient(blobName);
+            if (!await blobClient.ExistsAsync()) return null;
+
+            using var ms = new MemoryStream();
+            await blobClient.DownloadToAsync(ms);
+            return ms.ToArray();
+        }
+
+        public async Task UpdateAnalysisMetadataAsync(string blobName, ImageDescriptionResult result)
+        {
+            var blobClient = _containerClient.GetBlobClient(blobName);
+            var props = await blobClient.GetPropertiesAsync();
+            var meta = new Dictionary<string, string>(props.Value.Metadata); // preserves OriginalFileName/UploadedAtUtc
+
+            meta["Caption"] = result.Caption ?? "";
+            meta["Confidence"] = result.Confidence.ToString("F4");
+            meta["Tags"] = string.Join("|", result.Tags);
+            meta["Objects"] = string.Join("|", result.Objects);
+
+            await blobClient.SetMetadataAsync(meta);
+        }
 
         private static List<string> SplitOrEmpty(string value) =>
             string.IsNullOrWhiteSpace(value)
@@ -262,5 +313,6 @@ namespace ComputerVisionApp.Services
 
             return blobClient.GenerateSasUri(sasBuilder).ToString();
         }
+
     }
 }

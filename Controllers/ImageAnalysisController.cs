@@ -98,6 +98,39 @@ namespace ComputerVisionApp.Controllers
                 return View(model);
             }
         }
+        [HttpGet]
+        public async Task<IActionResult> Details(string blobName)
+        {
+            var item = await _storageService.GetImageAsync(blobName);
+            if (item == null)
+            {
+                TempData["ErrorMessage"] = "Image not found.";
+                return RedirectToAction("History");
+            }
+            return View(item);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ReAnalyze(string blobName)
+        {
+            var imageBytes = await _storageService.DownloadImageBytesAsync(blobName);
+            if (imageBytes == null)
+            {
+                TempData["ErrorMessage"] = "Image not found.";
+                return RedirectToAction("History");
+            }
+
+            // Same bytes → same SHA-256 cache key → this will be a cache hit
+            var result = await _visionService.AnalyzeImageAsync(imageBytes);
+            await _storageService.UpdateAnalysisMetadataAsync(blobName, result);
+
+            TempData["SuccessMessage"] = result.WasCacheHit
+                ? "Re-analysis complete — served instantly from cache."
+                : "Re-analysis complete — fresh AI call made.";
+
+            return RedirectToAction("Details", new { blobName });
+        }
 
         [HttpGet]
         public async Task<IActionResult> History()

@@ -1,0 +1,59 @@
+﻿@model ComputerVisionApp.Models.GalleryItemViewModel
+@{
+    ViewData["Title"] = "Image Details";
+}
+
+<div class="gallery-header">
+    <div class="hero-title" style="margin:0;">Image Details</div>
+    <a asp-action="History" class="btn btn-outline">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg>
+        Back to Gallery
+    </a>
+</div>
+
+<div class="result-card">
+    <div class="result-image">
+        <img src="@Model.ImageUrl" alt="@Model.Caption" />
+    </div>
+    <div class="result-body">
+        <div class="result-caption">@Model.Caption</div>
+        <div class="confidence-text">Confidence: @($"{Model.Confidence:P0}")</div>
+
+        @if (Model.Tags.Any())
+        {
+            <div class="section-label">Tags</div>
+            <div class="chip-list">
+                @foreach (var tag in Model.Tags)
+                {
+                    <span class="chip chip-tag">@tag</span>
+                }
+            </div>
+        }
+
+        @if (Model.Objects.Any())
+        {
+            <div class="section-label">Objects detected</div>
+            <div class="chip-list">
+                @foreach (var obj in Model.Objects)
+                {
+                    <span class="chip chip-object">@obj</span>
+                }
+            </div>
+        }
+
+        <table class="meta-table">
+            <tr><td>File name</td><td>@Model.OriginalFileName</td></tr>
+            <tr><td>File size</td><td>@($"{Model.SizeBytes / 1024.0:N1} KB")</td></tr>
+            <tr><td>Uploaded</td><td>@Model.UploadedAtUtc.ToString("dd MMM yyyy HH:mm") UTC</td></tr>
+        </table>
+
+        <form asp-action="ReAnalyze" method="post" style="margin-top:18px;">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="blobName" value="@Model.BlobName" />
+            <button type="submit" class="btn btn-primary">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" /></svg>
+                Re-analyze this image
+            </button>
+        </form>
+    </div>
+</div>
